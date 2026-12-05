@@ -26,6 +26,17 @@ const assessment = {
   coverage: 'direct', feeling: 'neutral', fragile: false, urgent: false,
   target: 'dishonesty', intensity: 1, movement: 'fresh', evidence,
 };
+const acknowledgmentIds = ['ai', 'judgment', 'transcripts', 'errors', 'responsibility'];
+
+async function acknowledgmentHeaders(url, ids = acknowledgmentIds) {
+  const response = await fetch(url + '/api/acknowledge', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ acknowledgments: ids }),
+  });
+  assert.equal(response.status, 200);
+  const { access } = await response.json();
+  return { 'X-Adya-Access': access };
+}
 
 async function temporaryRoot(t) {
   const root = await mkdtemp(join(tmpdir(), 'adya-test-'));
@@ -181,8 +192,9 @@ test('the HTTP chat activates without restart and carries emotion state between 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
+  const access = await acknowledgmentHeaders(url);
   const send = (question, continuity, history = []) => fetch(url + '/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...access, 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, continuity, history }),
   });
   const listening = await send('Maa, I’m afraid.');
@@ -275,8 +287,9 @@ test('an upstream rate limit pauses replies and publishes quiet time without los
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
+  const access = await acknowledgmentHeaders(url);
   const send = () => fetch(url + '/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+    method: 'POST', headers: { ...access, 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
     body: JSON.stringify({ question: 'Tell me the first step.' }),
   });
   const response = await send();
@@ -299,8 +312,9 @@ test('presence reports a real return and defers new messages before they are pro
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
+  const access = await acknowledgmentHeaders(url);
   const send = () => fetch(url + '/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: 'Jai Maa' }),
+    method: 'POST', headers: { ...access, 'Content-Type': 'application/json' }, body: JSON.stringify({ question: 'Jai Maa' }),
   });
   const deferred = await send();
   assert.equal(deferred.status, 202);
@@ -314,18 +328,26 @@ test('hosted chat requires its own HTTPS origin and limits requests per address'
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
-  const send = (origin, address = '198.51.100.5') => new Promise((resolve, reject) => {
-    const request = httpRequest(url + '/api/chat', {
+  let access;
+  const send = (origin, address = '198.51.100.5', acknowledge = false) => new Promise((resolve, reject) => {
+    const request = httpRequest(url + (acknowledge ? '/api/acknowledge' : '/api/chat'), {
       method: 'POST',
-      headers: { Host: 'example.vercel.app', Origin: origin, 'x-real-ip': address, 'Content-Type': 'application/json' },
+      headers: { Host: 'example.vercel.app', Origin: origin, 'x-real-ip': address, 'Content-Type': 'application/json', 'X-Adya-Access': access || '' },
     }, (response) => {
-      response.resume();
-      response.on('end', () => resolve(response.statusCode));
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        if (acknowledge && response.statusCode === 200) access = JSON.parse(body).access;
+        resolve(response.statusCode);
+      });
     });
     request.on('error', reject);
-    request.end(JSON.stringify({ question: 'Jai Maa' }));
+    request.end(JSON.stringify(acknowledge ? { acknowledgments: acknowledgmentIds } : { question: 'Jai Maa' }));
   });
   assert.equal(await send('https://elsewhere.example'), 403);
+  assert.equal(await send('https://elsewhere.example', undefined, true), 403);
+  assert.equal(await send('https://example.vercel.app', undefined, true), 200);
   for (let i = 0; i < 12; i++) assert.equal(await send('https://example.vercel.app'), 200);
   assert.equal(await send('https://example.vercel.app'), 429);
   assert.equal(await send('https://example.vercel.app', '198.51.100.6'), 200);
@@ -337,6 +359,7 @@ async function sessionClient(t, options = {}) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port;
+  const access = await acknowledgmentHeaders(url);
   let cookie = '';
   const headers = () => ({ Cookie: cookie });
   return {
@@ -344,7 +367,7 @@ async function sessionClient(t, options = {}) {
     presence: () => fetch(url + '/api/presence', { headers: headers() }).then((res) => res.json()),
     async send(question, id = '') {
       const response = await fetch(url + '/api/chat', {
-        method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ question, id }),
+        method: 'POST', headers: { ...headers(), ...access, 'Content-Type': 'application/json' }, body: JSON.stringify({ question, id }),
       });
       const set = response.headers.get('set-cookie');
       if (set) cookie = set.split(';')[0];
@@ -376,6 +399,27 @@ test('clarifications and new circumstances stay open while rephrased repeats clo
   assert.equal(otherTopic.status, 423);
   assert.equal(otherTopic.text, undefined);
   assert.doesNotMatch(Buffer.from(chat.cookie.split('=')[1].split('.')[0], 'base64url').toString('utf8'), /sadhana|bhakti/u);
+});
+
+test('chat requires a current signed acknowledgment of all five disclaimer points', async (t) => {
+  let now = 1700000000000;
+  const server = createChatServer({ clock: () => now, availability: () => null });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const post = (path, data, headers = {}) => fetch(url + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data),
+  });
+  assert.equal((await post('/api/chat', { question: 'Jai Maa' })).status, 428);
+  assert.equal((await post('/api/acknowledge', { acknowledgments: acknowledgmentIds.slice(0, 4) })).status, 400);
+  assert.equal((await post('/api/acknowledge', { acknowledgments: [...acknowledgmentIds.slice(0, 4), 'ai'] })).status, 400);
+  const access = await acknowledgmentHeaders(url);
+  const reply = await post('/api/chat', { question: 'Jai Maa' }, access);
+  assert.equal(reply.status, 200);
+  const { continuity } = await reply.json();
+  assert.equal((await post('/api/chat', { question: 'Jai Maa' }, { 'X-Adya-Access': continuity })).status, 428);
+  now += 13 * 60 * 60 * 1000;
+  assert.equal((await post('/api/chat', { question: 'Jai Maa' }, access)).status, 428);
 });
 
 test('the message and elapsed-time limits pause the chat and allow a fresh session after the break', async (t) => {

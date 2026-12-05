@@ -3,6 +3,9 @@
   "framework": null,
   "outputDirectory": "public",
   "public": false,
+  "rewrites": [
+    { "source": "/disclaimer", "destination": "/index.html" }
+  ],
   "functions": {
     "api/*.js": {
       "includeFiles": "transcripts/**",

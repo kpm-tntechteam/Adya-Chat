@@ -18,8 +18,10 @@ import { normalizeName } from '../public/name-intent.js';
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
 const publicRoutes = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/disclaimer', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/chat.js', ['chat.js', 'text/javascript; charset=utf-8']],
+  ['/disclaimer.js', ['disclaimer.js', 'text/javascript; charset=utf-8']],
   ['/name-intent.js', ['name-intent.js', 'text/javascript; charset=utf-8']],
   ...['mission-logo.webp', 'maa-adya-kali.webp', 'inter-normal.woff2', 'cormorant-normal.woff2', 'cormorant-italic.woff2']
     .map((name) => ['/assets/' + name, ['assets/' + name, name.endsWith('.webp') ? 'image/webp' : 'font/woff2']]),
@@ -46,9 +48,12 @@ function json(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-async function readMessage(request) {
+const acknowledgments = ['ai', 'judgment', 'transcripts', 'errors', 'responsibility'];
+const acknowledgmentVersion = 1;
+const ACCESS_MS = 12 * 60 * 60 * 1000;
+
+async function readJson(request, maxBytes) {
   if (!/^application\/json(?:;|$)/iu.test(request.headers['content-type'] || '')) return null;
-  const maxBytes = 49152;
   if (Number(request.headers['content-length']) > maxBytes) { request.resume(); return null; }
   const chunks = [];
   let size = 0;
@@ -57,24 +62,27 @@ async function readMessage(request) {
     if (size > maxBytes) { request.resume(); return null; }
     chunks.push(chunk);
   }
-  try {
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    const question = typeof data?.question === 'string' ? data.question.trim() : '';
-    if (!question || question.length > 3000) return null;
-    const history = Array.isArray(data.history) ? data.history.slice(-4)
-      .filter((item) => typeof item === 'string').map((item) => item.trim().slice(0, 700)).filter(Boolean) : [];
-    const name = typeof data.seekerName === 'string' ? data.seekerName.trim() : '';
-    const seekerName = normalizeName(name);
-    const dialogue = Array.isArray(data.dialogue) ? data.dialogue.slice(-8)
-      .filter((turn) => ['user', 'maa'].includes(turn?.role) && typeof turn?.text === 'string')
-      .map(({ role, text }) => ({ role, text: text.slice(0, 800) })) : [];
-    const id = typeof data.id === 'string' && /^[a-z0-9-]{16,80}$/iu.test(data.id) ? data.id : '';
-    return { question, history, dialogue, seekerName, continuity: data.continuity, id };
-  } catch { return null; }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { return null; }
 }
 
-function emotionTokens(secret = randomBytes(32)) {
-  const sign = (value) => createHmac('sha256', secret).update(value).digest();
+async function readMessage(request) {
+  const data = await readJson(request, 49152);
+  const question = typeof data?.question === 'string' ? data.question.trim() : '';
+  if (!question || question.length > 3000) return null;
+  const history = Array.isArray(data.history) ? data.history.slice(-4)
+    .filter((item) => typeof item === 'string').map((item) => item.trim().slice(0, 700)).filter(Boolean) : [];
+  const name = typeof data.seekerName === 'string' ? data.seekerName.trim() : '';
+  const seekerName = normalizeName(name);
+  const dialogue = Array.isArray(data.dialogue) ? data.dialogue.slice(-8)
+    .filter((turn) => ['user', 'maa'].includes(turn?.role) && typeof turn?.text === 'string')
+    .map(({ role, text }) => ({ role, text: text.slice(0, 800) })) : [];
+  const id = typeof data.id === 'string' && /^[a-z0-9-]{16,80}$/iu.test(data.id) ? data.id : '';
+  return { question, history, dialogue, seekerName, continuity: data.continuity, id };
+}
+
+function signedTokens(secret = randomBytes(32), purpose = '') {
+  const sign = (value) => createHmac('sha256', secret).update(purpose).update(value).digest();
   return {
     sign(state) {
       const payload = Buffer.from(JSON.stringify(state)).toString('base64url');
@@ -116,7 +124,8 @@ export function createChatServer({
   const cache = hosted ? join(tmpdir(), 'adya-chat-cache') : join(root, '.adya-cache');
   const retrieve = createRetriever(join(cache, 'embedding-2-768.jsonl'));
   const secret = hosted ? process.env.ADYA_SESSION_SECRET : undefined;
-  const tokens = emotionTokens(secret);
+  const tokens = signedTokens(secret);
+  const accessTokens = signedTokens(secret, 'adya-acknowledgment\u0000');
   const boundary = createSessionBoundary(secret, hosted);
   const knownHosts = new Set(publicHosts.filter(Boolean).map((name) => name.trim().toLowerCase()));
   const exceeded = perAddressLimit();
@@ -154,9 +163,27 @@ export function createChatServer({
         const [key, { files, issues }] = await Promise.all([readKey(root, hosted), library.read()]);
         return json(response, 200, { app: 'adya-kali-chat', hasKey: Boolean(key), transcripts: files.length, unreadable: issues.length });
       }
-      if (path === '/api/chat' && request.method === 'POST') {
+      if ((path === '/api/acknowledge' || path === '/api/chat') && request.method === 'POST') {
         if ((hosted || request.headers.origin) && request.headers.origin !== origin) {
           return json(response, 403, { message: 'Open the chat on its assigned address.' });
+        }
+      }
+      if (path === '/api/acknowledge' && request.method === 'POST') {
+        const data = await readJson(request, 1024);
+        const checked = data?.acknowledgments;
+        if (!Array.isArray(checked) || checked.length !== acknowledgments.length
+          || !acknowledgments.every((item) => checked.includes(item))) {
+          return json(response, 400, { message: 'Acknowledge all five points to continue.' });
+        }
+        return json(response, 200, {
+          access: accessTokens.sign({ version: acknowledgmentVersion, origin, expires: clock() + ACCESS_MS, nonce: randomBytes(12).toString('base64url') }),
+        });
+      }
+      if (path === '/api/chat' && request.method === 'POST') {
+        const access = accessTokens.read(request.headers['x-adya-access']);
+        if (access?.version !== acknowledgmentVersion || access.origin !== origin || access.expires <= clock()) {
+          request.resume();
+          return json(response, 428, { message: 'Acknowledge the disclaimer before chatting.' });
         }
         const message = await readMessage(request);
         if (!message) return json(response, 400, { message: 'Write a message of up to 3,000 characters.' });

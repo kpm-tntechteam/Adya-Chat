@@ -10,7 +10,7 @@
   <link rel="preload" href="/assets/cormorant-normal.woff2" as="font" crossorigin>
   <link rel="preload" href="/assets/inter-normal.woff2" as="font" crossorigin>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/chat.js" type="module"></script>
+  <script src="/disclaimer.js" type="module"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
@@ -44,6 +44,34 @@
     </symbol>
   </svg>
 
+  <main class="disclaimer-page" id="disclaimer" aria-labelledby="disclaimer-title">
+    <div class="disclaimer-card">
+      <header class="disclaimer-heading">
+        <img src="/assets/mission-logo.webp" width="45" height="45" alt="KaliPutra Mission">
+        <div>
+          <h1 id="disclaimer-title" tabindex="-1">Before you chat</h1>
+          <p>Read and acknowledge all five points to continue.</p>
+        </div>
+      </header>
+      <form id="disclaimer-form" autocomplete="off">
+        <fieldset>
+          <legend class="sr-only">Five required acknowledgments</legend>
+          <label><input type="checkbox" name="acknowledgments" value="ai" autocomplete="off" required><span><strong>AI can mislead.</strong> All replies are AI based. They can sound convincing and still be wrong.</span></label>
+          <label><input type="checkbox" name="acknowledgments" value="judgment" autocomplete="off" required><span><strong>Use your Yogasthabuddhi.</strong> Think for yourself and use common sense before acting.</span></label>
+          <label><input type="checkbox" name="acknowledgments" value="transcripts" autocomplete="off" required><span><strong>Guruji’s video transcripts</strong> are the sole source for teachings.</span></label>
+          <label><input type="checkbox" name="acknowledgments" value="errors" autocomplete="off" required><span><strong>AI can add unsupported claims.</strong> Check important details before relying on a reply.</span></label>
+          <label><input type="checkbox" name="acknowledgments" value="responsibility" autocomplete="off" required><span><strong>You decide what to act on.</strong> To the extent permitted by law, KaliPutra Mission is not responsible for harm or loss from relying on these replies.</span></label>
+        </fieldset>
+        <p class="disclaimer-error" id="disclaimer-error" role="alert" hidden></p>
+        <button class="disclaimer-submit" type="submit" id="disclaimer-submit" disabled>
+          Enter the chat <svg class="icon" aria-hidden="true"><use href="#i-arrow"></use></svg>
+        </button>
+      </form>
+      <noscript><p>Enable JavaScript to acknowledge these points and enter the chat.</p></noscript>
+    </div>
+  </main>
+
+  <div id="chat-page" hidden>
   <header class="site-header">
     <div class="site-header-inner">
       <a class="brand" href="/" aria-label="KaliPutra Mission chat home">
@@ -82,7 +110,7 @@
           <i class="presence-dot" aria-hidden="true"></i>
         </button>
         <div class="chat-identity">
-          <h2 id="chat-title">Maa</h2>
+          <h2 id="chat-title" tabindex="-1">Maa</h2>
           <p id="contact-status" role="status">Connecting…</p>
         </div>
         <div class="chat-tools">
@@ -189,5 +217,6 @@
       </form>
     </div>
   </dialog>
+  </div>
 </body>
 </html>

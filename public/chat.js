@@ -1,4 +1,5 @@
 import { nameIntent, normalizeName } from './name-intent.js';
+import { chatAccess, showDisclaimer } from './disclaimer.js';
 
 const byId = (id) => document.getElementById(id);
 const chat = byId('maa-chat');
@@ -330,6 +331,7 @@ function setSessionPause(resumeAt) {
 }
 
 async function checkPresence() {
+  if (!chatAccess) return;
   const version = ++presenceRequest;
   if (navigator.onLine === false) { noteConnection('offline'); drawThread(); return; }
   try {
@@ -424,12 +426,12 @@ function sendMessage(text, outgoing = null) {
 }
 
 async function drainQueue() {
-  if (deliveryPending || phase !== 'idle' || isQuiet() || isSessionPaused() || connection !== 'online') return;
+  if (!chatAccess || deliveryPending || phase !== 'idle' || isQuiet() || isSessionPaused() || connection !== 'online') return;
   const outgoing = entries.find((entry) => entry.state === 'queued');
   if (!outgoing) return;
   deliveryPending = true;
   const deliver = async () => {
-    if (outgoing.state === 'queued' && !isSessionPaused() && !isQuiet() && connection === 'online') {
+    if (chatAccess && outgoing.state === 'queued' && !isSessionPaused() && !isQuiet() && connection === 'online') {
       await deliverMessage(outgoing);
     }
   };
@@ -472,12 +474,15 @@ async function deliverMessage(outgoing) {
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson', 'X-Adya-Access': chatAccess },
       body: JSON.stringify({ question: outgoing.text, history, dialogue, continuity, seekerName: profile.name, id: outgoing.id }),
       signal: AbortSignal.timeout(85000),
     });
     const result = await readReply(response, receipt);
-    if (result.status === 423 && result.sessionPause) {
+    if (result.status === 428) {
+      outgoing.state = 'queued';
+      showDisclaimer();
+    } else if (result.status === 423 && result.sessionPause) {
       outgoing.state = 'held';
       setSessionPause(result.sessionPause.resumeAt);
     } else if ((result.status === 202 || result.status === 429) && result.resumeAt) {
@@ -587,7 +592,7 @@ if (quiet) setQuiet(quiet.mode, quiet.resumeAt, quiet.lastSeenAt);
 if (sessionPause) setSessionPause(sessionPause.resumeAt);
 drawThread(true);
 updateComposer();
-checkPresence();
+document.addEventListener('adya-chat-entered', checkPresence);
 window.setInterval(() => { if (!document.hidden) checkPresence(); }, 18000);
 window.addEventListener('online', checkPresence);
 window.addEventListener('storage', (event) => {
