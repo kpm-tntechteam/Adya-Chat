@@ -132,6 +132,13 @@
       </div>
 
       <div class="chat-bottom">
+        <div class="session-pause" id="session-pause" role="status" hidden>
+          <span class="waiting-motif" aria-hidden="true"><svg class="icon"><use href="#i-lotus"></use></svg></span>
+          <div>
+            <strong>Session paused</strong>
+            <p id="session-pause-time"></p>
+          </div>
+        </div>
         <p id="teaching-availability" class="teaching-availability" role="status" hidden></p>
         <div id="name-choice" class="name-choice" hidden>
           <button id="confirm-name" type="button">Yes, Maa</button>
@@ -151,6 +158,7 @@
             <svg class="icon"><use href="#i-send"></use></svg>
           </button>
         </form>
+        <p class="reflection-note">Maa’s voice here is an AI portrayal for brief reflection.</p>
       </div>
     </section>
   </main>

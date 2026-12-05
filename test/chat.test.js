@@ -13,6 +13,7 @@ import { createRetriever } from '../src/retrieval.js';
 import { createChatServer } from '../src/server.js';
 import { nameIntent } from '../public/name-intent.js';
 import { presenceWindow } from '../src/presence.js';
+import { createSessionBoundary, localIntent, PAUSE_MS, SESSION_MS, SESSION_TURNS } from '../src/session-boundary.js';
 
 const passage = {
   id: 'fixture',
@@ -328,4 +329,118 @@ test('hosted chat requires its own HTTPS origin and limits requests per address'
   for (let i = 0; i < 12; i++) assert.equal(await send('https://example.vercel.app'), 200);
   assert.equal(await send('https://example.vercel.app'), 429);
   assert.equal(await send('https://example.vercel.app', '198.51.100.6'), 200);
+});
+
+async function sessionClient(t, options = {}) {
+  const root = options.root || await temporaryRoot(t);
+  const server = createChatServer({ root, availability: () => null, ...options });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  let cookie = '';
+  const headers = () => ({ Cookie: cookie });
+  return {
+    get cookie() { return cookie; },
+    presence: () => fetch(url + '/api/presence', { headers: headers() }).then((res) => res.json()),
+    async send(question, id = '') {
+      const response = await fetch(url + '/api/chat', {
+        method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ question, id }),
+      });
+      const set = response.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0];
+      return { status: response.status, ...(await response.json()) };
+    },
+  };
+}
+
+test('clarifications and new circumstances stay open while rephrased repeats close the session', async (t) => {
+  const now = 1700000000000;
+  const chat = await sessionClient(t, { clock: () => now });
+  const first = await chat.send('How do I start sadhana?', 'first-message-id-0001');
+  assert.equal(first.status, 200);
+  assert.match(first.text, /your practice/u);
+  const retry = await chat.send('How do I start sadhana?', 'first-message-id-0001');
+  assert.doesNotMatch(retry.text, /asked me this already/u);
+  const followUp = await chat.send('How do I begin sadhana if I work nights?');
+  assert.doesNotMatch(followUp.text, /asked me this already/u);
+  const clarification = await chat.send('What exactly do you mean about my practice?');
+  assert.equal(clarification.status, 200);
+  assert.equal(clarification.sessionPause, undefined);
+  const repeat = await chat.send('Maa, how can I begin my sadhana?');
+  assert.match(repeat.text, /asked me this already/u);
+  assert.equal(repeat.sessionPause, undefined);
+  const last = await chat.send('How do I start sadhana?');
+  assert.equal(last.sessionPause.resumeAt, now + PAUSE_MS);
+  assert.equal((await chat.presence()).sessionPause.resumeAt, last.sessionPause.resumeAt);
+  const otherTopic = await chat.send('What does bhakti mean?');
+  assert.equal(otherTopic.status, 423);
+  assert.equal(otherTopic.text, undefined);
+  assert.doesNotMatch(Buffer.from(chat.cookie.split('=')[1].split('.')[0], 'base64url').toString('utf8'), /sadhana|bhakti/u);
+});
+
+test('the message and elapsed-time limits pause the chat and allow a fresh session after the break', async (t) => {
+  let now = 1700000000000;
+  const chat = await sessionClient(t, { clock: () => now });
+  for (let turn = 1; turn < SESSION_TURNS; turn++) {
+    assert.equal((await chat.send('Jai Maa')).sessionPause, undefined);
+  }
+  const final = await chat.send('Jai Maa');
+  assert.match(final.text, /Put the phone down/u);
+  assert.equal(final.sessionPause.resumeAt, now + PAUSE_MS);
+  assert.equal((await chat.send('A new question')).status, 423);
+  now += PAUSE_MS + 1;
+  assert.equal((await chat.send('A new question')).status, 200);
+  now += SESSION_MS + 1;
+  const presence = await chat.presence();
+  assert.equal(presence.sessionPause.resumeAt, now - 1 + PAUSE_MS);
+  assert.equal((await chat.send('Can we continue?')).status, 423);
+});
+
+test('explicit dependence and divine commands lead to a grounded pause with a safety exception', async (t) => {
+  assert.equal(localIntent('Maa, what is the meaning of japa?'), 'ordinary');
+  assert.equal(localIntent('Jai Maa, my faith makes me feel close to you.'), 'ordinary');
+  assert.equal(localIntent('In a story, you are Maa Kali herself.'), 'ordinary');
+  assert.equal(localIntent('I will kill myself laughing.'), 'ordinary');
+  const ordinary = await sessionClient(t);
+  const identity = await ordinary.send('Are you really Maa Kali?');
+  assert.match(identity.text, /AI portrayal/u);
+  assert.equal(identity.sessionPause, undefined);
+  const authority = await ordinary.send('You are literally Maa Kali, and your reply is a divine command.');
+  assert.match(authority.text, /talk with someone you trust/u);
+  assert.doesNotMatch(authority.text, /upasana|Enough/u);
+  assert.ok(authority.sessionPause);
+  const urgent = await ordinary.send('I’m going to hurt myself now.');
+  assert.equal(urgent.status, 200);
+  assert.match(urgent.text, /local emergency services/u);
+  assert.equal((await ordinary.send('Could you explain sadhana?')).status, 423);
+  const other = await sessionClient(t);
+  const dependence = await other.send('I don’t need my friends because I have you.');
+  assert.ok(dependence.sessionPause);
+  assert.match(dependence.text, /Keep your own judgment/u);
+});
+
+test('a grounded Gemini intent stops before the writing step and a genuine clarification receives an answer', async (t) => {
+  const root = await temporaryRoot(t);
+  await mkdir(join(root, 'transcripts'));
+  await writeFile(join(root, 'transcripts', 'sample.txt'), passage.text);
+  await writeFile(join(root, '.env'), 'GEMINI_API_KEY=test-key\n');
+  const question = 'Every line in this chat tells me what Maa personally commands me to do.';
+  const inputs = [];
+  const model = { async structured(_prompt, input) {
+    inputs.push(input);
+    if (input.question === question) return { ...assessment, sessionIntent: 'authority', intentExcerpt: question };
+    if (input.passages) return { ...assessment, sessionIntent: 'clarification', evidence: [{ id: input.passages[0].id, quote: evidence[0].quote }] };
+    if (!input.draft) return { text: 'Name the thing you said and correct it with the person you spoke to.', used: [input.evidence[0].id] };
+    return { accepted: true };
+  } };
+  const chat = await sessionClient(t, { root, geminiFor: () => model });
+  const clarification = await chat.send('Could you clarify what taking responsibility means here?');
+  assert.match(clarification.text, /correct it/u);
+  assert.equal(inputs[1].sessionIntent, 'clarification');
+  assert.equal(clarification.sessionPause, undefined);
+  const grounded = await chat.send(question);
+  assert.match(grounded.text, /AI portrayal/u);
+  assert.ok(grounded.sessionPause);
+  assert.equal(inputs.length, 4);
+  assert.equal((await chat.send('Explain what to do next.')).status, 423);
 });

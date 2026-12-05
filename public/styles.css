@@ -190,7 +190,7 @@ button:focus-visible { outline: 2px solid var(--gold); }
 .chat[data-presence="typing"] .yantra-ambient { opacity: .85; }
 .chat[data-mood="firm"] { --yantra-ink: #963442; --yantra-glow: #e46c61; --yantra-hue: #ad3946; }
 .chat[data-mood="tender"] { --yantra-ink: #a85b38; --yantra-glow: #f2ab53; --yantra-hue: #b16b38; }
-.chat:is([data-presence="rest"], [data-presence="dhyana"], [data-presence="away"], [data-presence="offline"]) .yantra-ambient { opacity: .37; }
+.chat:is([data-presence="rest"], [data-presence="dhyana"], [data-presence="away"], [data-presence="offline"], [data-presence="paused"]) .yantra-ambient { opacity: .37; }
 .motion-paused :is(.yantra-light, .yantra-veil, .yantra-corona, .yantra-trace, .yantra-bindu, .yantra-orbit, .yantra-sparks circle, .shrine-aura, .lamp i, .waiting-motif) { animation-play-state: paused; }
 .motion-paused .halo::after { animation-play-state: paused; }
 @keyframes yantra-breathe { from { opacity: .46; transform: scale(.91); } to { opacity: .94; transform: scale(1.12); } }
@@ -210,6 +210,7 @@ button:focus-visible { outline: 2px solid var(--gold); }
 .messages.is-welcome { gap: 11px; }
 .messages.is-welcome .day { margin-bottom: clamp(10px, 2.4vh, 22px); }
 .day { align-self: center; margin: 1px 0 5px; border-radius: 16px; border: 1px solid #dfc1a6; color: #765447; background: #fff9eceb; padding: 6px 12px; font-size: 11px; line-height: 1; }
+.reflection-note { margin: 7px 2px 0; color: #6b4b3e; font-size: 10px; line-height: 1.45; text-align: center; }
 .row { display: flex; align-items: end; gap: 9px; min-width: 0; }
 .row .avatar { width: 32px; height: 32px; margin-bottom: 2px; }
 .row.group-next { margin-bottom: -6px; }
@@ -252,6 +253,9 @@ button:focus-visible { outline: 2px solid var(--gold); }
 .jump-button:hover { background: #f7dec8; }
 
 .chat-bottom { flex: none; color-scheme: light; color: var(--paper-ink); background: linear-gradient(168deg, #fbf0e4, #f5e4d6); border-radius: 0 0 21px 21px; border-top: 1px solid #e0bfa7; padding: 13px 17px; }
+.session-pause { min-height: 54px; display: flex; align-items: center; gap: 11px; padding: 7px 11px; color: #65382e; border: 1px solid #d6a98996; border-radius: 14px; background: #fff9efc7; }
+.session-pause strong { display: block; font-size: 13px; line-height: 1.25; }
+.session-pause p { margin: 3px 0 0; color: #704e43; font-size: 11px; line-height: 1.4; }
 .teaching-availability { margin: 0 6px 8px; color: #704e43; font-size: 12px; line-height: 1.4; }
 .suggestions { margin-bottom: 10px; }
 .suggestion-list { display: flex; gap: 7px; flex-wrap: wrap; }

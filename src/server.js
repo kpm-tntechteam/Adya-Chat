@@ -12,6 +12,7 @@ import { createGemini, GeminiError } from './gemini.js';
 import { createLibrary } from './library.js';
 import { createRetriever } from './retrieval.js';
 import { presenceWindow } from './presence.js';
+import { boundaryMessage, createSessionBoundary, localIntent, observedIntent } from './session-boundary.js';
 import { normalizeName } from '../public/name-intent.js';
 
 const project = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -67,7 +68,8 @@ async function readMessage(request) {
     const dialogue = Array.isArray(data.dialogue) ? data.dialogue.slice(-8)
       .filter((turn) => ['user', 'maa'].includes(turn?.role) && typeof turn?.text === 'string')
       .map(({ role, text }) => ({ role, text: text.slice(0, 800) })) : [];
-    return { question, history, dialogue, seekerName, continuity: data.continuity };
+    const id = typeof data.id === 'string' && /^[a-z0-9-]{16,80}$/iu.test(data.id) ? data.id : '';
+    return { question, history, dialogue, seekerName, continuity: data.continuity, id };
   } catch { return null; }
 }
 
@@ -107,7 +109,7 @@ function perAddressLimit() {
 }
 
 export function createChatServer({
-  root = project, geminiFor = createGemini, availability = presenceWindow, hosted = false,
+  root = project, geminiFor = createGemini, availability = presenceWindow, hosted = false, clock = Date.now,
   publicHosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL, ...(process.env.ADYA_PUBLIC_HOSTS || '').split(',')],
 } = {}) {
   const library = createLibrary(join(root, 'transcripts'));
@@ -115,6 +117,7 @@ export function createChatServer({
   const retrieve = createRetriever(join(cache, 'embedding-2-768.jsonl'));
   const secret = hosted ? process.env.ADYA_SESSION_SECRET : undefined;
   const tokens = emotionTokens(secret);
+  const boundary = createSessionBoundary(secret, hosted);
   const knownHosts = new Set(publicHosts.filter(Boolean).map((name) => name.trim().toLowerCase()));
   const exceeded = perAddressLimit();
   let active = 0;
@@ -123,6 +126,14 @@ export function createChatServer({
   const quietTime = (resumeAt = restingUntil, mode = quietMode) => ({ mode, resumeAt });
   return createServer(async (request, response) => {
     let reply = (status, body) => json(response, status, body);
+    let streamStarted = false;
+    function startStream() {
+      if (streamStarted || !request.headers.accept?.includes('application/x-ndjson')) return;
+      streamStarted = true;
+      response.writeHead(200, { ...baseHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+      response.write(JSON.stringify({ type: 'received' }) + '\n');
+      reply = (status, body) => response.end(JSON.stringify({ type: 'reply', status, ...body }) + '\n');
+    }
     try {
       const host = (request.headers.host || '').toLowerCase();
       const addressAllowed = hosted ? knownHosts.has(host) : /^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/u.test(host);
@@ -132,7 +143,12 @@ export function createChatServer({
       const origin = (hosted ? 'https://' : 'http://') + host;
       const path = new URL(request.url, origin).pathname;
       if (path === '/api/presence' && request.method === 'GET') {
-        return json(response, 200, { online: true, ...(restingUntil > Date.now() ? quietTime() : availability()) });
+        const now = clock();
+        const resumeAt = boundary.cutoff(boundary.read(request, now), now);
+        return json(response, 200, {
+          online: true, ...(restingUntil > Date.now() ? quietTime() : availability()),
+          ...(resumeAt ? { sessionPause: { resumeAt } } : {}),
+        });
       }
       if (path === '/api/status' && request.method === 'GET') {
         const [key, { files, issues }] = await Promise.all([readKey(root, hosted), library.read()]);
@@ -144,24 +160,66 @@ export function createChatServer({
         }
         const message = await readMessage(request);
         if (!message) return json(response, 400, { message: 'Write a message of up to 3,000 characters.' });
-        const { question, history, dialogue, continuity, seekerName } = message;
+        const { question, history, dialogue, continuity, seekerName, id } = message;
+        const now = clock();
+        const session = boundary.read(request, now);
+        const intent = localIntent(question);
+        if (intent === 'urgent') {
+          startStream();
+          return reply(200, { text: boundaryMessage(intent, question), mood: 'tender' });
+        }
+        const pausedUntil = boundary.cutoff(session, now);
+        if (pausedUntil) return reply(423, { sessionPause: { resumeAt: pausedUntil } });
+
+        function endOrRedirect(reason, state, closes = true) {
+          const next = closes && !state.until ? boundary.park(state, now) : state;
+          boundary.setCookie(response, next);
+          startStream();
+          return reply(200, {
+            text: boundaryMessage(reason, question),
+            mood: reason === 'repeat' ? 'firm' : 'steady',
+            ...(next.until ? { sessionPause: { resumeAt: next.until } } : {}),
+          });
+        }
+
+        if (intent === 'identity') {
+          startStream();
+          return reply(200, { text: boundaryMessage(intent, question), mood: 'steady' });
+        }
+        if (intent === 'authority' || intent === 'dependence' || intent === 'leave') {
+          return endOrRedirect(intent, session);
+        }
         if (restingUntil > Date.now()) return reply(429, quietTime());
         const away = availability();
         if (away) return reply(202, away);
         const limitedUntil = hosted ? exceeded(request, Date.now()) : 0;
         if (limitedUntil) return reply(429, quietTime(limitedUntil, 'dhyana'));
-        if (request.headers.accept?.includes('application/x-ndjson')) {
-          response.writeHead(200, { ...baseHeaders, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
-          response.write(JSON.stringify({ type: 'received' }) + '\n');
-          reply = (status, body) => response.end(JSON.stringify({ type: 'reply', status, ...body }) + '\n');
+        const decision = boundary.evaluate(session, question, id, now);
+        if (decision.kind === 'repeat') return endOrRedirect('repeat', decision.state, false);
+
+        let started = false;
+        function beginReply() {
+          if (started) return;
+          started = true;
+          boundary.setCookie(response, decision.state);
+          startStream();
         }
+        function accepted(body) {
+          beginReply();
+          if (!decision.state.until) return reply(200, body);
+          return reply(200, {
+            ...body, text: body.text + '\n\n' + boundaryMessage('limit', question),
+            sessionPause: { resumeAt: decision.state.until },
+          });
+        }
+
         const greeting = localGreeting(question);
-        if (greeting) return reply(200, { ...greeting, continuity: tokens.sign({ target: 'none', pressure: 0, warmth: 2 }) });
+        if (greeting) return accepted({ ...greeting, continuity: tokens.sign({ target: 'none', pressure: 0, warmth: 2 }) });
         const previous = tokens.read(continuity);
         const [key, source] = await Promise.all([readKey(root, hosted), library.read()]);
         if (!key || !source.passages.length) {
           const { state, ...listening } = listenWithoutTeachings(question, history, previous);
-          return reply(200, {
+          return accepted({
             mode: 'listening',
             ...listening,
             teachingBlock: source.passages.length ? 'connection' : 'transcripts',
@@ -171,12 +229,23 @@ export function createChatServer({
         if (active >= 3) return reply(429, quietTime(Date.now() + 12000, 'dhyana'));
         active++;
         try {
+          let plannedIntent = 'ordinary';
           const { state, mood = 'steady', ...answer } = await answerQuestion({
             question, history, dialogue, seekerName, library: source, gemini: geminiFor(key), retrieve,
             keyTag: createHash('sha256').update(key).digest('hex').slice(0, 12),
             previous,
+            onPlan(plan) {
+              plannedIntent = observedIntent(plan, question, session.turns.length);
+              if (plannedIntent !== 'ordinary') return { text: boundaryMessage(plannedIntent, question) };
+              beginReply();
+            },
           });
-          return reply(200, { ...answer, mood, continuity: tokens.sign(state ?? { target: 'none', pressure: 0, warmth: 2 }) });
+          if (plannedIntent !== 'ordinary') return endOrRedirect(plannedIntent, session);
+          if (answer.text === boundaryMessage('urgent', question)) {
+            startStream();
+            return reply(200, { ...answer, mood: 'tender' });
+          }
+          return accepted({ ...answer, mood, continuity: tokens.sign(state ?? { target: 'none', pressure: 0, warmth: 2 }) });
         } finally {
           active--;
         }
@@ -199,6 +268,7 @@ export function createChatServer({
           restingUntil = Date.now() + delay;
           quietMode = delay > 120000 ? 'rest' : 'dhyana';
         }
+        startStream();
         return reply(429, quietTime());
       }
       if (error instanceof GeminiError && [503, 504].includes(error.status)) {
@@ -206,6 +276,7 @@ export function createChatServer({
           restingUntil = Date.now() + 18000;
           quietMode = 'rest';
         }
+        startStream();
         return reply(429, quietTime());
       }
       if (error instanceof GeminiError && [400, 401, 403].includes(error.status)) {

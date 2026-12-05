@@ -15,6 +15,7 @@ const aboutDialog = byId('about-dialog');
 const wallpaper = thread.closest('.chat-wallpaper');
 const pointerMotion = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
 const storageKey = 'adya.chat.v1';
+const boundaryKey = 'adya.chat.pauseUntil';
 const started = Date.now();
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -29,6 +30,9 @@ let connection = 'connecting';
 let lastSeen = 0;
 let quiet = null;
 let quietTimer;
+let sessionPause = null;
+let sessionTimer;
+let deliveryPending = false;
 let presenceRequest = 0;
 let teachingBlock = '';
 let profileTrigger;
@@ -45,7 +49,8 @@ function load() {
         }
         if (!['user', 'maa'].includes(entry?.role) || typeof entry.text !== 'string' || !Number.isFinite(entry.time)) continue;
         if (entry.role === 'user') {
-          if (entry.state === 'read' || entry.delivered === true) entry.state = 'read';
+          if (entry.state === 'held') entry.state = 'held';
+          else if (entry.state === 'read' || entry.delivered === true) entry.state = 'read';
           else if (['queued', 'resting', 'sending', 'delivered'].includes(entry.state)) entry.state = 'queued';
           else entry.state = 'unsent';
         }
@@ -63,6 +68,8 @@ function load() {
     motionPaused = stored.motionPaused === true;
     lastSeen = Number.isFinite(stored.lastSeen) ? stored.lastSeen : 0;
     quiet = stored.quiet?.resumeAt > Date.now() ? stored.quiet : null;
+    const pauseUntil = Number(localStorage.getItem(boundaryKey));
+    sessionPause = pauseUntil > Date.now() ? { resumeAt: pauseUntil } : null;
     teachingBlock = entries.findLast((entry) => entry.mode === 'awaiting-teachings')?.teachingBlock || '';
   } catch { /* A fresh conversation is available when browser storage is unavailable. */ }
 }
@@ -120,6 +127,10 @@ function isQuiet() {
   return quiet?.resumeAt > Date.now();
 }
 
+function isSessionPaused() {
+  return sessionPause?.resumeAt > Date.now();
+}
+
 function waitingCard() {
   const notice = elem('div', 'waiting-card is-waiting');
   const motif = elem('div', 'waiting-motif');
@@ -141,6 +152,7 @@ function messageReceipt(entry) {
     delivered: ['check', 'Delivered'],
     read: ['checks', 'Read'],
     queued: ['clock', 'Waiting for Maa'],
+    held: ['clock', 'Held when the session paused'],
   }[entry.state];
   if (status) {
     const receipt = elem('span', 'receipt receipt-' + entry.state);
@@ -150,7 +162,7 @@ function messageReceipt(entry) {
   }
   const resend = elem('button', 'resend-button');
   resend.type = 'button';
-  resend.disabled = false;
+  resend.disabled = isSessionPaused();
   resend.title = 'Send again';
   resend.setAttribute('aria-label', 'Send this message again');
   resend.append(icon('refresh'));
@@ -187,7 +199,7 @@ function bubbleFor(entry, animatedEntry, previous, next) {
 
 function renderPresence() {
   const typing = phase === 'typing';
-  const presence = isQuiet() ? quiet.mode : typing ? 'typing' : connection;
+  const presence = isSessionPaused() ? 'paused' : isQuiet() ? quiet.mode : typing ? 'typing' : connection;
   const status = {
     connecting: 'Connecting…',
     online: 'online',
@@ -196,6 +208,7 @@ function renderPresence() {
     away: awayLabel(quiet?.lastSeenAt),
     dhyana: 'in dhyana',
     rest: 'resting',
+    paused: 'session paused',
   }[presence];
   chat.dataset.presence = presence;
   if (byId('contact-status').textContent !== status) byId('contact-status').textContent = status;
@@ -232,7 +245,7 @@ function drawThread(forceBottom = false, animatedEntry = null) {
   const time = entries[0]?.time || started;
   const welcome = [
     { role: 'maa', welcome: true, text: greetingName ? 'Come sit with me, ' + greetingName + '.' : 'Come sit with me, my child.', time },
-    { role: 'maa', welcome: true, text: greetingName ? 'Tell me what’s on your mind.' : 'What shall I call you? You can also tell me what’s on your mind.', time },
+    { role: 'maa', welcome: true, text: greetingName ? 'Tell me the question you came with.' : 'What shall I call you? You can also ask the question you came with.', time },
   ];
   let dateKey = '';
   const conversation = [...welcome, ...entries];
@@ -248,17 +261,28 @@ function drawThread(forceBottom = false, animatedEntry = null) {
   messages.replaceChildren(list);
   chat.dataset.mood = entries.findLast((entry) => entry.role === 'maa' && entry.mood)?.mood || 'steady';
   messages.classList.toggle('is-welcome', entries.length === 0);
-  suggestions.hidden = entries.length > 0;
-  byId('name-choice').hidden = !candidate || phase !== 'idle';
+  suggestions.hidden = entries.length > 0 || isSessionPaused();
+  byId('name-choice').hidden = !candidate || phase !== 'idle' || isSessionPaused();
   renderPresence();
   if (stayAtBottom) thread.scrollTop = thread.scrollHeight;
   checkScroll();
 }
 
 function updateComposer() {
+  const paused = isSessionPaused();
+  const pauseNotice = byId('session-pause');
+  pauseNotice.hidden = !paused;
+  byId('compose').hidden = paused;
+  composer.disabled = paused;
+  if (paused) {
+    const time = new Date(sessionPause.resumeAt);
+    const label = time.toDateString() === new Date().toDateString() ? ' at ' + messageTime.format(time) : ' on ' + fullDate.format(time) + ' at ' + messageTime.format(time);
+    const summary = 'Chat reopens' + label + '. Until then, take care of your day.';
+    if (byId('session-pause-time').textContent !== summary) byId('session-pause-time').textContent = summary;
+  }
   composer.style.height = 'auto';
   composer.style.height = Math.min(composer.scrollHeight, 118) + 'px';
-  sendButton.disabled = !composer.value.trim();
+  sendButton.disabled = paused || !composer.value.trim();
   byId('compose').setAttribute('aria-busy', String(phase !== 'idle'));
 }
 
@@ -270,6 +294,7 @@ function noteConnection(state) {
 
 function setQuiet(mode, resumeAt, lastSeenAt) {
   if (!['rest', 'dhyana', 'away'].includes(mode) || !Number.isFinite(resumeAt)) return;
+  if (quietTimer && quiet?.mode === mode && quiet.resumeAt === resumeAt) return;
   quiet = { mode, resumeAt, lastSeenAt };
   clearTimeout(quietTimer);
   quietTimer = setTimeout(() => {
@@ -282,6 +307,28 @@ function setQuiet(mode, resumeAt, lastSeenAt) {
   save();
 }
 
+function setSessionPause(resumeAt) {
+  if (!Number.isFinite(resumeAt) || resumeAt <= Date.now()) return;
+  let held = false;
+  for (const entry of entries) {
+    if (entry.state === 'queued') { entry.state = 'held'; held = true; }
+  }
+  if (sessionPause?.resumeAt === resumeAt && sessionTimer) return;
+  sessionPause = { resumeAt };
+  candidate = null;
+  try { localStorage.setItem(boundaryKey, String(resumeAt)); } catch { /* The server still holds the pause. */ }
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => {
+    sessionPause = null;
+    drawThread();
+    updateComposer();
+    checkPresence();
+  }, resumeAt - Date.now());
+  drawThread();
+  updateComposer();
+  if (held) save();
+}
+
 async function checkPresence() {
   const version = ++presenceRequest;
   if (navigator.onLine === false) { noteConnection('offline'); drawThread(); return; }
@@ -291,11 +338,11 @@ async function checkPresence() {
     const state = await response.json();
     if (version !== presenceRequest) return;
     const previousMode = quiet?.mode;
-    if (state.resumeAt > Date.now()) setQuiet(state.mode, state.resumeAt, state.lastSeenAt);
+    if (state.sessionPause) setSessionPause(state.sessionPause.resumeAt);
+    if (!isSessionPaused() && state.resumeAt > Date.now()) setQuiet(state.mode, state.resumeAt, state.lastSeenAt);
     noteConnection('online');
     if (previousMode !== quiet?.mode || entries.some((entry) => entry.state === 'queued')) drawThread();
     updateComposer();
-    save();
     drainQueue();
   } catch {
     if (version === presenceRequest) { noteConnection('offline'); drawThread(); }
@@ -312,7 +359,8 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, m
 
 async function showReplyMessages(result, outgoing, typingSince) {
   const sections = result.text.split(/\n\s*\n/u).map((text) => text.trim()).filter(Boolean);
-  const replies = sections.length > 3 ? [...sections.slice(0, 2), sections.slice(2).join('\n')] : sections;
+  const maxBubbles = result.sessionPause ? 4 : 3;
+  const replies = sections.length > maxBubbles ? [...sections.slice(0, maxBubbles - 1), sections.slice(maxBubbles - 1).join('\n')] : sections;
   const cadence = result.mood === 'firm' ? 820 : 1050;
   await pause(cadence - (Date.now() - typingSince));
   outgoing.state = 'read';
@@ -321,7 +369,10 @@ async function showReplyMessages(result, outgoing, typingSince) {
   for (let index = 0; index < replies.length; index++) {
     const isLast = index === replies.length - 1;
     if (index > 0) await pause(Math.min(1150, 375 + replies[index].length * 7));
-    if (isLast) phase = 'idle';
+    if (isLast) {
+      phase = 'idle';
+      if (result.sessionPause) setSessionPause(result.sessionPause.resumeAt);
+    }
     animateReply({
       role: 'maa', time: Date.now(), text: replies[index], continuity: result.continuity,
       mood: result.mood, mode: result.mode, teachingBlock: result.teachingBlock,
@@ -352,6 +403,7 @@ async function readReply(response, onReceipt) {
 }
 
 function sendMessage(text, outgoing = null) {
+  if (isSessionPaused()) return;
   candidate = null;
   profile.asked = true;
   if (outgoing) {
@@ -363,6 +415,7 @@ function sendMessage(text, outgoing = null) {
     composer.value = '';
   }
   outgoing.state = 'queued';
+  outgoing.id ||= crypto.randomUUID();
   entries.push(outgoing);
   drawThread(true, outgoing);
   updateComposer();
@@ -370,13 +423,32 @@ function sendMessage(text, outgoing = null) {
   drainQueue();
 }
 
-function drainQueue() {
-  if (phase !== 'idle' || isQuiet() || connection !== 'online') return;
+async function drainQueue() {
+  if (deliveryPending || phase !== 'idle' || isQuiet() || isSessionPaused() || connection !== 'online') return;
   const outgoing = entries.find((entry) => entry.state === 'queued');
-  if (outgoing) deliverMessage(outgoing);
+  if (!outgoing) return;
+  deliveryPending = true;
+  const deliver = async () => {
+    if (outgoing.state === 'queued' && !isSessionPaused() && !isQuiet() && connection === 'online') {
+      await deliverMessage(outgoing);
+    }
+  };
+  try {
+    // A second tab must wait until the browser has the preceding reply's session cookie.
+    if (navigator.locks) await navigator.locks.request('adya-chat-delivery', deliver);
+    else await deliver();
+  } catch {
+    outgoing.state = 'unsent';
+    drawThread();
+    save();
+  } finally {
+    deliveryPending = false;
+    drainQueue();
+  }
 }
 
 async function deliverMessage(outgoing) {
+  outgoing.id ||= crypto.randomUUID();
   outgoing.state = 'sending';
   const previous = entries.filter((entry) => !entry.kind && (entry.role === 'maa' || entry.state === 'read'));
   const history = previous.filter((entry) => entry.role === 'user').slice(-4).map((entry) => entry.text.slice(0, 700));
@@ -401,13 +473,16 @@ async function deliverMessage(outgoing) {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-      body: JSON.stringify({ question: outgoing.text, history, dialogue, continuity, seekerName: profile.name }),
+      body: JSON.stringify({ question: outgoing.text, history, dialogue, continuity, seekerName: profile.name, id: outgoing.id }),
       signal: AbortSignal.timeout(85000),
     });
     const result = await readReply(response, receipt);
-    if ((result.status === 202 || result.status === 429) && result.resumeAt) {
+    if (result.status === 423 && result.sessionPause) {
+      outgoing.state = 'held';
+      setSessionPause(result.sessionPause.resumeAt);
+    } else if ((result.status === 202 || result.status === 429) && result.resumeAt) {
       setQuiet(result.mode, result.resumeAt, result.lastSeenAt);
-      outgoing.state = 'queued';
+      outgoing.state = isSessionPaused() ? 'held' : 'queued';
     } else if (result.status === 200 && typeof result.text === 'string' && result.text.trim()) {
       receipt();
       await showReplyMessages(result, outgoing, typingSince);
@@ -424,7 +499,6 @@ async function deliverMessage(outgoing) {
     }
     updateComposer();
     save();
-    drainQueue();
   }
 }
 
@@ -451,7 +525,7 @@ function useName(name) {
 
 function submit() {
   const text = composer.value.trim();
-  if (!text) return;
+  if (!text || isSessionPaused()) return;
   const intent = nameIntent(text, { invite: !profile.asked });
   candidate = null;
   if (phase !== 'idle' || isQuiet() || connection !== 'online') {
@@ -475,7 +549,7 @@ function submit() {
 }
 
 function confirmCandidate(asName) {
-  if (!candidate || phase !== 'idle') return;
+  if (!candidate || phase !== 'idle' || isSessionPaused()) return;
   const { name, text } = candidate;
   candidate = null;
   if (asName) {
@@ -510,11 +584,15 @@ showTeachingAvailability(teachingBlock);
 if (entries.some((entry) => entry.mode === 'listening' || entry.mode === 'awaiting-teachings')) checkTeachingAvailability();
 updateMotion();
 if (quiet) setQuiet(quiet.mode, quiet.resumeAt, quiet.lastSeenAt);
+if (sessionPause) setSessionPause(sessionPause.resumeAt);
 drawThread(true);
 updateComposer();
 checkPresence();
 window.setInterval(() => { if (!document.hidden) checkPresence(); }, 18000);
 window.addEventListener('online', checkPresence);
+window.addEventListener('storage', (event) => {
+  if (event.key === boundaryKey) setSessionPause(Number(event.newValue));
+});
 window.addEventListener('offline', () => {
   presenceRequest++;
   noteConnection('offline');
@@ -561,12 +639,12 @@ byId('toggle-motion').addEventListener('click', () => {
   menuButton.focus();
 });
 menuButton.addEventListener('click', () => {
-  byId('new-chat').disabled = phase !== 'idle';
-  byId('change-name').disabled = phase !== 'idle';
+  byId('new-chat').disabled = phase !== 'idle' || isSessionPaused();
+  byId('change-name').disabled = phase !== 'idle' || isSessionPaused();
   setMenu(menu.hidden);
 });
 byId('change-name').addEventListener('click', () => {
-  if (phase !== 'idle') return;
+  if (phase !== 'idle' || isSessionPaused()) return;
   setMenu(false);
   profile.asked = false;
   composer.value = 'Call me ';
@@ -582,9 +660,10 @@ async function openProfile(event) {
   aboutDialog.showModal();
   try {
     const { hasKey, transcripts } = await fetch('/api/status', { signal: AbortSignal.timeout(6000) }).then((response) => response.json());
-    status.textContent = hasKey && transcripts ? 'Teaching replies are available. The conversation is saved in this browser.'
-      : hasKey ? 'Maa can listen and talk with you. Teaching replies will be available once Guruji’s transcripts are added.'
-        : 'Maa can listen and talk with you. Teaching replies need the Gemini connection and Guruji’s transcripts.';
+    const availability = hasKey && transcripts ? 'Teaching replies are available.'
+      : hasKey ? 'Teaching replies will be available once Guruji’s transcripts are added.'
+        : 'Teaching replies need the Gemini connection and Guruji’s transcripts.';
+    status.textContent = 'Maa’s voice here is an AI portrayal for brief reflection. ' + availability;
   } catch {
     status.textContent = 'The chat is reconnecting.';
   }
@@ -597,7 +676,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !menu.hidden) { setMenu(false); menuButton.focus(); }
 });
 byId('new-chat').addEventListener('click', () => {
-  if (phase !== 'idle') return;
+  if (phase !== 'idle' || isSessionPaused()) return;
   setMenu(false);
   resetDialog.returnValue = 'cancel';
   resetDialog.showModal();
