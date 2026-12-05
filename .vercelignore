@@ -1,0 +1,7 @@
+.git
+.env*
+.vercel
+.adya-cache
+node_modules
+test
+*.log

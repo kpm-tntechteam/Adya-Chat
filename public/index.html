@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#2b0e16">
+  <meta name="description" content="A devotional conversation in the voice of Maa Adya Kali, guided by the video teachings of Guruji Shri Praveen Radhakrishnan.">
+  <title>Maa Adya Kali · KaliPutra Mission</title>
+  <link rel="icon" href="/assets/mission-logo.webp">
+  <link rel="preload" href="/assets/cormorant-normal.woff2" as="font" crossorigin>
+  <link rel="preload" href="/assets/inter-normal.woff2" as="font" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/chat.js" type="module"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M6 12h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></symbol>
+    <symbol id="i-checks" viewBox="0 0 24 24"><path d="m2 12 4 4L17 5m-6 10 1 1L23 5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3 2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1.5 5.7M20 4v7h-7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11a8.2 8.2 0 0 1-8.5 8H4l1.8-3.2A7.6 7.6 0 0 1 3 11a8.2 8.2 0 0 1 8.5-8A8.2 8.2 0 0 1 20 11Z"/><path d="M8 11h7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14m-5-5 5 5 5-5"/></symbol>
+    <symbol id="i-motion" viewBox="0 0 24 24"><path d="M2 12h4l3-6 5 12 3-6h5"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></symbol>
+    <path id="lotus-petal" d="M170 82C151 64 147 47 170 29C193 47 189 64 170 82Z"/>
+    <path id="yantra-triangles" d="M103 131H237L170 247Z M114 137.4H226L170 234.7Z M126 144.4H214L170 220.6Z M138 151.5H202L170 207Z M150 158.5H190L170 193.1Z"/>
+    <symbol id="kali-yantra" viewBox="0 0 340 340">
+      <g fill="none" stroke="currentColor" stroke-width="1.1">
+        <circle cx="170" cy="170" r="146"/><circle cx="170" cy="170" r="152" stroke-opacity=".55"/>
+        <circle cx="170" cy="170" r="87"/><circle cx="170" cy="170" r="83"/>
+        <use href="#lotus-petal"/><use href="#lotus-petal" transform="rotate(45 170 170)"/>
+        <use href="#lotus-petal" transform="rotate(90 170 170)"/><use href="#lotus-petal" transform="rotate(135 170 170)"/>
+        <use href="#lotus-petal" transform="rotate(180 170 170)"/><use href="#lotus-petal" transform="rotate(225 170 170)"/>
+        <use href="#lotus-petal" transform="rotate(270 170 170)"/><use href="#lotus-petal" transform="rotate(315 170 170)"/>
+        <use href="#yantra-triangles"/>
+      </g>
+      <circle cx="170" cy="170" r="2.8" fill="currentColor"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="/" aria-label="KaliPutra Mission chat home">
+        <img src="/assets/mission-logo.webp" width="43" height="43" alt="">
+        <span>KaliPutra <b>Mission</b></span>
+      </a>
+      <span class="invocation" lang="sa">जय माँ आद्या</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="shrine" aria-labelledby="shrine-title">
+      <div class="shrine-art">
+        <div class="halo" aria-hidden="true"></div>
+        <div class="frame">
+          <div class="portrait">
+            <img src="/assets/maa-adya-kali.webp" alt="Maa Adya Kali’s murti with red sindoor" width="768" height="1024" fetchpriority="high">
+          </div>
+          <span class="frame-jewel" aria-hidden="true"></span>
+        </div>
+        <i class="art-star art-star-left" aria-hidden="true">✦</i>
+        <i class="art-star art-star-right" aria-hidden="true">✦</i>
+        <div class="lamp" aria-hidden="true"><i></i><span></span></div>
+      </div>
+      <div class="shrine-copy">
+        <p class="shrine-label" lang="sa">जय माँ आद्या</p>
+        <h1 id="shrine-title">Maa Adya <em>Kali</em></h1>
+      </div>
+    </section>
+
+    <section class="chat" id="maa-chat" aria-labelledby="chat-title" data-presence="connecting">
+      <header class="chat-header">
+        <div class="contact-portrait">
+          <img class="avatar chat-avatar" src="/assets/maa-adya-kali.webp" alt="" width="48" height="48">
+          <i class="presence-dot" aria-hidden="true"></i>
+        </div>
+        <div class="chat-identity">
+          <h2 id="chat-title">Maa</h2>
+          <p id="contact-status" role="status">Connecting…</p>
+        </div>
+        <div class="chat-tools">
+          <button class="icon-button" id="toggle-chat-menu" type="button" aria-label="Conversation options" aria-expanded="false" aria-controls="chat-menu">
+            <svg class="icon"><use href="#i-menu"></use></svg>
+          </button>
+          <div id="chat-menu" class="chat-menu" hidden>
+            <button type="button" id="new-chat"><svg class="icon"><use href="#i-chat"></use></svg>New conversation</button>
+            <button type="button" id="change-name"><svg class="icon"><use href="#i-person"></use></svg>Change name</button>
+            <button type="button" id="toggle-motion"><svg class="icon"><use href="#i-motion"></use></svg><span id="motion-label">Pause background</span></button>
+            <button type="button" id="about-chat"><svg class="icon"><use href="#i-info"></use></svg>About this chat</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="chat-wallpaper">
+        <div class="yantra-ambient" aria-hidden="true">
+          <div class="yantra-light"></div>
+          <svg class="yantra-figure" viewBox="0 0 340 340"><use href="#kali-yantra"></use></svg>
+          <svg class="yantra-trace" viewBox="0 0 340 340"><use href="#yantra-triangles"/><circle cx="170" cy="170" r="5"/></svg>
+          <svg class="yantra-orbit" viewBox="0 0 340 340">
+            <circle class="orbit-line" cx="170" cy="170" r="162" pathLength="100"/>
+            <circle cx="170" cy="8" r="3" class="orbit-light"/>
+            <circle cx="170" cy="332" r="1.7" class="orbit-light"/>
+          </svg>
+        </div>
+        <div class="thread" id="thread" tabindex="0" aria-label="Conversation">
+          <div id="messages" class="messages" role="log" aria-live="off"></div>
+          <div id="typing" class="row typing" aria-hidden="true" hidden>
+            <img class="avatar" src="/assets/maa-adya-kali.webp" alt="" width="32" height="32">
+            <div class="bubble"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <p id="reply-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+        <button class="icon-button jump-button" id="jump-latest" type="button" aria-label="Jump to latest message" hidden><svg class="icon"><use href="#i-down"></use></svg></button>
+      </div>
+
+      <div class="chat-bottom">
+        <p id="teaching-availability" class="teaching-availability" role="status" hidden></p>
+        <div id="name-choice" class="name-choice" hidden>
+          <button id="confirm-name" type="button">Yes, Maa</button>
+          <button id="send-as-message" type="button">It’s a message</button>
+        </div>
+        <div class="suggestions" id="suggestions" hidden>
+          <div class="suggestion-list">
+            <button type="button" data-question="Maa, I want to begin sadhana. Where do I start?">How do I begin?<svg class="icon"><use href="#i-arrow"></use></svg></button>
+            <button type="button" data-question="Maa, I’m scared. What do I do?">I feel afraid<svg class="icon"><use href="#i-arrow"></use></svg></button>
+            <button type="button" data-question="Maa, how do I keep my bhakti when life gets busy?">Help me with bhakti<svg class="icon"><use href="#i-arrow"></use></svg></button>
+          </div>
+        </div>
+        <form id="compose" class="compose">
+          <label class="sr-only" for="message">Message Maa</label>
+          <textarea id="message" name="message" rows="1" maxlength="3000" placeholder="Message Maa…" enterkeyhint="send" required></textarea>
+          <button class="send-button" id="send" type="submit" aria-label="Send message" disabled>
+            <svg class="icon"><use href="#i-send"></use></svg>
+          </button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <a href="https://www.kaliputra.com/" target="_blank" rel="noopener noreferrer">Artwork and emblem from Kaliputra.com<svg class="icon"><use href="#i-external"></use></svg></a>
+  </footer>
+
+  <dialog class="modal" id="about-dialog" aria-labelledby="about-title">
+    <div class="modal-inner">
+      <h2 id="about-title">About this chat</h2>
+      <p id="teaching-status" role="status"></p>
+      <p>Artwork and emblem from <a class="text-link" href="https://www.kaliputra.com/" target="_blank" rel="noopener noreferrer">KaliPutra Mission</a>.</p>
+      <form method="dialog" class="modal-actions"><button class="primary-button" autofocus>Back to Maa</button></form>
+    </div>
+  </dialog>
+
+  <dialog class="modal confirm-modal" id="reset-dialog" aria-labelledby="reset-title">
+    <div class="modal-inner">
+      <h2 id="reset-title">Start a new conversation?</h2>
+      <p>This clears the current chat from this browser.</p>
+      <form method="dialog" class="modal-actions">
+        <button value="cancel" class="secondary-button" autofocus>Keep chatting</button>
+        <button value="reset" class="primary-button">Start fresh</button>
+      </form>
+    </div>
+  </dialog>
+</body>
+</html>
