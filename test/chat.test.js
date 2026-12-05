@@ -100,6 +100,17 @@ test('Maa names explicit harm, grows sharper if it is defended and softens at ac
   assert.equal(respondToConduct('If I hit him, what would you say?'), null);
 });
 
+test('defending harm to someone else stays firm even if the planner mislabels the speaker as distressed', () => {
+  const previous = { target: 'dishonesty', pressure: 1, warmth: 1 };
+  const signals = { ...assessment, feeling: 'distress', fragile: true, intensity: 2, movement: 'resists' };
+  const defense = 'She deserved it. I don’t care that it hurt her.';
+  const firm = chooseEmotion(signals, true, previous, defense);
+  assert.equal(firm.mood, 'firm');
+  assert.equal(firm.state.pressure, 3);
+  assert.equal(chooseEmotion(signals, false, previous, defense).mood, 'tender');
+  assert.equal(chooseEmotion(signals, true, previous, 'She deserved it, but I feel anxious about going home.').mood, 'tender');
+});
+
 test('a grounded but overly soft reply is rewritten once and verified again', async () => {
   const model = answers([
     { ...assessment, intensity: 2 },

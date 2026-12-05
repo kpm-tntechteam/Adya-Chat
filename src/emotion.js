@@ -9,9 +9,13 @@ const voices = {
   anger: 'Open with one unmistakably angry, human line about the supported conduct. Say plainly that you are angry about the harm. Address the action without attacking the person. Only then give the seeker room to respond.',
 };
 
-export function chooseEmotion(signals, supported, previous) {
-  const { feeling, target, intensity, fragile, movement } = signals;
-  const vulnerable = fragile || feeling === 'distress' || feeling === 'grief';
+export function chooseEmotion(signals, supported, previous, question = '') {
+  const { target, intensity, fragile, movement } = signals;
+  const defendingTheSameHarm = supported && movement === 'resists' && targets.has(target)
+    && previous?.target === target && defendingHarm.test(question) && !careful.test(question)
+    && !personalDistress.test(question);
+  const feeling = defendingTheSameHarm ? 'neutral' : signals.feeling;
+  const vulnerable = !defendingTheSameHarm && (fragile || feeling === 'distress' || feeling === 'grief');
   const groundedTarget = supported && targets.has(target) && !vulnerable && movement !== 'repair';
   const continuing = movement === 'continues' || movement === 'resists';
   const recovering = movement === 'repair' || (vulnerable && previous?.pressure >= 2);
@@ -58,6 +62,7 @@ const conductPatterns = [
 const defendingHarm = /\b(?:deserved it|had it coming|i did nothing wrong|nothing wrong with it|i(?:['’]d| would) do it again|i don['’]t care|so what)\b/iu;
 const regret = /\b(?:i(?:['’]m| am) sorry|i regret (?:it|what i did)|i was wrong|i (?:want|need) to (?:apologize|make it right|put it right))\b/iu;
 const careful = /\b(?:by accident|accidentally|self defense|defend myself|if i|said i|i(?:['’]m| am) (?:scared|ashamed|afraid))\b/iu;
+const personalDistress = /\bi(?:['’]m| am| feel| have been)\s+(?:(?:really|very|so)\s+)?(?:scared|afraid|terrified|ashamed|anxious|panicking|grieving|overwhelmed)\b|\bi (?:just )?lost (?:my|someone)\b/iu;
 
 // This reacts to conduct the seeker explicitly describes. It adds no spiritual instruction.
 export function respondToConduct(question, previous) {

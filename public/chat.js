@@ -12,6 +12,8 @@ const menu = byId('chat-menu');
 const menuButton = byId('toggle-chat-menu');
 const resetDialog = byId('reset-dialog');
 const aboutDialog = byId('about-dialog');
+const wallpaper = thread.closest('.chat-wallpaper');
+const pointerMotion = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
 const storageKey = 'adya.chat.v1';
 const started = Date.now();
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -29,6 +31,7 @@ let quiet = null;
 let quietTimer;
 let presenceRequest = 0;
 let teachingBlock = '';
+let profileTrigger;
 
 function load() {
   try {
@@ -121,12 +124,12 @@ function waitingCard() {
   const notice = elem('div', 'waiting-card is-waiting');
   const motif = elem('div', 'waiting-motif');
   motif.setAttribute('aria-hidden', 'true');
-  motif.append(elem('span', '', '✦'));
+  motif.append(icon('lotus'));
   const copy = elem('div', 'waiting-copy');
   const title = { dhyana: 'Maa is in dhyana', rest: 'Maa is taking rest', away: 'Maa is away for a little while' }[quiet?.mode];
   copy.append(
     elem('strong', '', title || 'Message saved'),
-    elem('p', '', title ? 'Your messages will go through when Maa returns.' : 'Your messages will send when the connection returns.'),
+    elem('p', '', title ? 'Messages send when Maa returns.' : 'Messages send when you reconnect.'),
   );
   notice.append(motif, copy);
   return notice;
@@ -155,9 +158,16 @@ function messageReceipt(entry) {
   return resend;
 }
 
-function bubbleFor(entry, animatedEntry) {
+function bubbleFor(entry, animatedEntry, previous, next) {
   const mine = entry.role === 'user';
-  const row = elem('div', 'row' + (mine ? ' mine' : '') + (entry.welcome ? ' welcome' : '') + (entry.paired ? ' paired' : '') + (entry === animatedEntry ? ' bubble-in' : ''));
+  const groupedWith = (neighbor) => neighbor?.role === entry.role && Math.abs(neighbor.time - entry.time) < 60000
+    && new Date(neighbor.time).toDateString() === new Date(entry.time).toDateString();
+  const row = elem('div', 'row');
+  row.classList.toggle('mine', mine);
+  row.classList.toggle('welcome', Boolean(entry.welcome));
+  row.classList.toggle('group-prev', groupedWith(previous));
+  row.classList.toggle('group-next', groupedWith(next));
+  row.classList.toggle('bubble-in', entry === animatedEntry);
   const bubble = elem('div', 'bubble');
   if (!mine) row.append(avatar());
   bubble.append(elem('span', 'sr-only', mine ? 'You' : 'Maa'));
@@ -221,17 +231,18 @@ function drawThread(forceBottom = false, animatedEntry = null) {
   const list = document.createDocumentFragment();
   const time = entries[0]?.time || started;
   const welcome = [
-    { role: 'maa', welcome: true, paired: true, text: greetingName ? 'Come sit with me, ' + greetingName + '.' : 'Come sit with me, my child.', time },
+    { role: 'maa', welcome: true, text: greetingName ? 'Come sit with me, ' + greetingName + '.' : 'Come sit with me, my child.', time },
     { role: 'maa', welcome: true, text: greetingName ? 'Tell me what’s on your mind.' : 'What shall I call you? You can also tell me what’s on your mind.', time },
   ];
   let dateKey = '';
-  for (const entry of [...welcome, ...entries]) {
+  const conversation = [...welcome, ...entries];
+  for (const [index, entry] of conversation.entries()) {
     const date = new Date(entry.time);
     if (date.toDateString() !== dateKey) {
       dateKey = date.toDateString();
       list.append(elem('div', 'day', dayLabel(date)));
     }
-    list.append(bubbleFor(entry, animatedEntry));
+    list.append(bubbleFor(entry, animatedEntry, conversation[index - 1], conversation[index + 1]));
   }
   if ((isQuiet() || connection === 'offline') && entries.some((entry) => entry.state === 'queued')) list.append(waitingCard());
   messages.replaceChildren(list);
@@ -486,6 +497,12 @@ function setMenu(open) {
 function updateMotion() {
   document.body.classList.toggle('motion-paused', motionPaused);
   byId('motion-label').textContent = motionPaused ? 'Resume background' : 'Pause background';
+  if (motionPaused) resetWallpaper();
+}
+
+function resetWallpaper() {
+  wallpaper.style.removeProperty('--yantra-shift-x');
+  wallpaper.style.removeProperty('--yantra-shift-y');
 }
 
 load();
@@ -523,6 +540,14 @@ suggestions.querySelectorAll('button').forEach((button) => button.addEventListen
   save();
 }));
 thread.addEventListener('scroll', checkScroll, { passive: true });
+wallpaper.addEventListener('pointermove', (event) => {
+  if (motionPaused || !pointerMotion.matches || event.pointerType !== 'mouse') return;
+  const area = wallpaper.getBoundingClientRect();
+  wallpaper.style.setProperty('--yantra-shift-x', ((event.clientX - area.left) / area.width * 16 - 8).toFixed(1) + 'px');
+  wallpaper.style.setProperty('--yantra-shift-y', ((event.clientY - area.top) / area.height * 12 - 6).toFixed(1) + 'px');
+}, { passive: true });
+wallpaper.addEventListener('pointerleave', resetWallpaper);
+pointerMotion.addEventListener('change', resetWallpaper);
 jumpButton.addEventListener('click', () => {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) thread.scrollTop = thread.scrollHeight;
   else thread.scrollTo({ top: thread.scrollHeight, behavior: 'smooth' });
@@ -549,7 +574,8 @@ byId('change-name').addEventListener('click', () => {
   save();
   composer.focus();
 });
-byId('about-chat').addEventListener('click', async () => {
+async function openProfile(event) {
+  profileTrigger = event.currentTarget === byId('about-chat') ? menuButton : event.currentTarget;
   setMenu(false);
   const status = byId('teaching-status');
   status.textContent = 'Checking teaching availability…';
@@ -562,7 +588,10 @@ byId('about-chat').addEventListener('click', async () => {
   } catch {
     status.textContent = 'The chat is reconnecting.';
   }
-});
+}
+byId('about-chat').addEventListener('click', openProfile);
+byId('contact-profile').addEventListener('click', openProfile);
+aboutDialog.addEventListener('close', () => profileTrigger?.focus());
 document.addEventListener('click', (event) => { if (!event.target.closest('.chat-tools')) setMenu(false); });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !menu.hidden) { setMenu(false); menuButton.focus(); }
